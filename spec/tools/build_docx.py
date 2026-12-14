@@ -1,25 +1,63 @@
 #!/usr/bin/env python3
 """
-Build ORCP-v1.1.docx from ORCP-v1.1.md, mirroring the layout/formatting of
+Build ORCP-v<N>.docx from ORCP-v<N>.md, mirroring the layout/formatting of
 ORCP_Specification_v1.0.docx (custom centred title page, navy #2C3E50 H1 /
 slate #34495E H2, Courier New 10pt code on #F4F6F7 shading, navy-header
 tables with #AAAAAA borders). Reuses the v1.0 docx "chrome" (styles, theme,
 numbering, settings) verbatim; regenerates only the body, header/footer text,
 and core properties. No company branding (the v1.0 doc has none either).
 
-Stdlib only. Usage: python3 build_docx.py
+Stdlib only. Usage: python3 build_docx.py [version]   (default: newest ORCP-v*.md)
+
+The version and cover date are read from the markdown's own front matter, so a
+new release needs no edit here - only `build_docx.py 1.3`. The "chrome" source
+stays the v1.0 docx permanently: it is the only hand-made file in the chain, and
+re-deriving each release from it rather than from its predecessor stops styles
+drifting generation by generation.
 """
-import os, re, shutil, zipfile, html, tempfile
+import os, re, shutil, sys, zipfile, html, tempfile
 
 # Paths are resolved relative to this script (spec/tools/build_docx.py), so the
 # build works from any checkout location.
 SPEC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MD   = os.path.join(SPEC, "ORCP-v1.1.md")
+
+def _newest_version():
+    """Highest ORCP-vX.Y.md in spec/, by numeric order rather than string order."""
+    vs = []
+    for fn in os.listdir(SPEC):
+        m = re.fullmatch(r"ORCP-v(\d+)\.(\d+)\.md", fn)
+        if m:
+            vs.append((int(m.group(1)), int(m.group(2))))
+    if not vs:
+        raise SystemExit("no ORCP-vX.Y.md found in " + SPEC)
+    return "%d.%d" % max(vs)
+
+VERSION = sys.argv[1] if len(sys.argv) > 1 else _newest_version()
+if not re.fullmatch(r"\d+\.\d+", VERSION):
+    raise SystemExit("version must be MAJOR.MINOR, e.g. 1.2 (got %r)" % VERSION)
+
+MD   = os.path.join(SPEC, "ORCP-v%s.md" % VERSION)
+if not os.path.exists(MD):
+    raise SystemExit("no such spec: " + MD)
 REFDOCX = os.path.join(SPEC, "ORCP_Specification_v1.0.docx")  # chrome source
 _TMP = tempfile.gettempdir()
 REF  = os.path.join(_TMP, "orcp_v10_chrome")   # unzipped v1.0 docx (chrome source)
-OUT  = os.path.join(SPEC, "ORCP-v1.1.docx")
-BUILD= os.path.join(_TMP, "orcp_v11_build")
+OUT  = os.path.join(SPEC, "ORCP-v%s.docx" % VERSION)
+BUILD= os.path.join(_TMP, "orcp_v%s_build" % VERSION.replace(".", ""))
+
+# Cover date comes from the markdown, not from today's clock: a rebuild of an
+# older spec must reproduce that spec's cover, not restamp it. Both fields are
+# cross-checked against VERSION so a mismatched front matter fails loudly here
+# rather than shipping a docx whose cover disagrees with its body.
+_front = open(MD, encoding="utf-8").read(2000)
+_mv = re.search(r"^\*\*Version:\*\*\s*(\S+)", _front, re.M)
+_md_ = re.search(r"^\*\*Date:\*\*\s*(.+?)\s*$", _front, re.M)
+if not _mv or not _md_:
+    raise SystemExit("could not read **Version:** / **Date:** from " + MD)
+if _mv.group(1) != VERSION:
+    raise SystemExit("front matter says Version %s but building %s"
+                     % (_mv.group(1), VERSION))
+DATE = _md_.group(1)
 
 # Self-contained: unzip the v1.0 docx chrome if the temp dir is absent.
 if not os.path.isdir(os.path.join(REF, "word")):
@@ -263,7 +301,7 @@ def collect_slugs(blocks):
             slugs.add(slugify(b[2]))
     return slugs
 
-# ── title page (mirrors v1.0, values updated to v1.1) ───────────────────────
+# ── title page (mirrors v1.0; version and date from the markdown) ──────────
 def title_page():
     def c(text, *, sz, color, bold=False, ital=False, after=None, before=None):
         sp = ''
@@ -281,8 +319,8 @@ def title_page():
     p.append(c('ORCP', sz=72, color='2C3E50', bold=True, after=300))
     p.append(c('Open Robot Control Protocol', sz=36, color='34495E', after=200))
     p.append(c('Specification', sz=30, color='7F8C8D', after=800))
-    p.append(c('Version 1.1', sz=26, color='2C3E50', bold=True))
-    p.append(c('June 2026', sz=None, color='7F8C8D'))
+    p.append(c('Version ' + VERSION, sz=26, color='2C3E50', bold=True))
+    p.append(c(DATE, sz=None, color='7F8C8D'))
     # tagline
     p.append('<w:p><w:pPr><w:spacing w:before="1500"/><w:jc w:val="center"/></w:pPr>'
              '<w:r><w:rPr><w:i/><w:iCs/><w:color w:val="7F8C8D"/></w:rPr>'
@@ -364,10 +402,10 @@ shutil.copytree(REF, BUILD)
 with open(os.path.join(BUILD, 'word/document.xml'), 'w', encoding='utf-8') as f:
     f.write(document_xml)
 
-# header/footer: v1.0 -> v1.1
+# header/footer: the chrome is always v1.0, so this rewrites from v1.0 each time
 for fn in ('header1.xml', 'footer1.xml'):
     p = os.path.join(BUILD, 'word', fn)
-    t = open(p, encoding='utf-8').read().replace('v1.0', 'v1.1')
+    t = open(p, encoding='utf-8').read().replace('v1.0', 'v' + VERSION)
     open(p, 'w', encoding='utf-8').write(t)
 
 # append external hyperlink relationships
@@ -383,14 +421,13 @@ open(rels_p, 'w', encoding='utf-8').write(rels)
 # core properties
 core_p = os.path.join(BUILD, 'docProps/core.xml')
 core = open(core_p, encoding='utf-8').read()
-core = re.sub(r'<dc:title>.*?</dc:title>',
-              '<dc:title>ORCP — Open Robot Control Protocol, Specification v1.1</dc:title>',
-              core)
+_title = ('<dc:title>ORCP \u2014 Open Robot Control Protocol, '
+          'Specification v%s</dc:title>' % VERSION)
+core = re.sub(r'<dc:title>.*?</dc:title>', _title, core)
 if '<dc:title>' not in core:
-    core = core.replace('</cp:coreProperties>',
-        '<dc:title>ORCP — Open Robot Control Protocol, Specification v1.1</dc:title>'
-        '</cp:coreProperties>')
-core = re.sub(r'<cp:revision>.*?</cp:revision>', '<cp:revision>11</cp:revision>', core)
+    core = core.replace('</cp:coreProperties>', _title + '</cp:coreProperties>')
+core = re.sub(r'<cp:revision>.*?</cp:revision>',
+              '<cp:revision>%s</cp:revision>' % VERSION.replace('.', ''), core)
 open(core_p, 'w', encoding='utf-8').write(core)
 
 # zip
@@ -406,5 +443,5 @@ with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_DEFLATED) as z:
             if arc == '[Content_Types].xml': continue
             z.write(full, arc)
 
-print(f"wrote {OUT}")
+print(f"wrote {OUT}  (version {VERSION}, cover date {DATE})")
 print(f"  blocks: {len(blocks)}  headings: {bm}  ext-links: {len(_rel_links)}")
