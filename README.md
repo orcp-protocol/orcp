@@ -32,14 +32,26 @@ It is designed to be:
 
 ## Specification
 
-**Current — ORCP v1.1**
+**Current — ORCP v1.2**
 
-- [ORCP v1.1 Specification (Markdown)](spec/ORCP-v1.1.md)
-- [ORCP v1.1 Specification (Word)](spec/ORCP-v1.1.docx)
+- [ORCP v1.2 Specification (Markdown)](spec/ORCP-v1.2.md)
+- [ORCP v1.2 Specification (Word)](spec/ORCP-v1.2.docx)
+
+New in v1.2, all additive — a v1.1 client needs no changes:
+
+- **`el` / `er`** — cumulative encoder counts as standard optional `! STREAM` fields, so a
+  host can integrate wheel position from the telemetry stream it already receives.
+- **`CAPS`** — a standard command enumerating what an implementation provides. Optional at
+  every conformance level, so hosts must tolerate `ERR code=BAD_CMD` and fall back to the
+  `level` field of `INFO`.
+- **Numeric forms** — what an integer and a float look like on the wire, which v1.1 left
+  undefined in both directions.
 
 <details>
 <summary>Previous versions</summary>
 
+- [ORCP v1.1 Specification (Markdown)](spec/ORCP-v1.1.md)
+- [ORCP v1.1 Specification (Word)](spec/ORCP-v1.1.docx)
 - [ORCP v1.0 Specification (Markdown)](spec/ORCP-v1.0.md)
 - [ORCP v1.0 Specification (Word)](spec/ORCP_Specification_v1.0.docx)
 
